@@ -7,9 +7,9 @@
  *   -zaes  round keys taken round-robin from the middle 50% of a KEYFILE file, no schedule
  *
  * Both modes use CBC with PKCS#7 padding. -aes writes 16 random IV bytes in front of the
- * output. -zaes picks a random offset into the keyfile's middle 50%, takes the 16 bytes there
- * as the IV, and writes only the 4-byte offset (little-endian) in front of the output; the IV
- * itself never appears on the wire. Plain C, no dependencies beyond the C library (and rand_s on Windows).
+ * output. -zaes picks 16 random positions in the keyfile's middle 50% and takes the byte at
+ * each as the IV; only the 16 positions (2 bytes each, little-endian, 32 bytes in all) are
+ * written in front of the output. The IV itself never appears on the wire. Plain C, no dependencies beyond the C library (and rand_s on Windows).
  *
  * Build (MinGW):  gcc -O2 -o zaesencode.exe zaesencode.c
  *                 gcc -O2 -o zaesdecode.exe zaesdecode.c
@@ -31,7 +31,8 @@
 
 #define ZAES_ROUNDKEY_BYTES 240
 #define ZAES_BLOCK_BYTES 16
-#define ZAES_OFFSET_BYTES 4
+#define ZAES_ADDRESS_BYTES 2
+#define ZAES_ZHEADER_BYTES (ZAES_BLOCK_BYTES * ZAES_ADDRESS_BYTES)
 
 typedef struct
 {
@@ -357,14 +358,18 @@ static int zaesReadFile(const char *pstrPath_a, uint8_t **ppbyData_a, size_t *pi
 	return intResult;
 }
 
-/* zaesRomIv - the 16 bytes of the keyfile region starting at intOffset_a (wrapping), as the IV. */
-static void zaesRomIv(const zaesRom *pRom_a, size_t intOffset_a, uint8_t *pbyIv_a)
+/* zaesRomIv - the IV from 16 positions in the keyfile region: IV byte i is the region byte at
+ * position i (a 16-bit little-endian address taken mod the region length). pbyAddresses_a is
+ * the 32-byte header as written to, or read from, the output. */
+static void zaesRomIv(const zaesRom *pRom_a, const uint8_t *pbyAddresses_a, uint8_t *pbyIv_a)
 {
 	size_t intI;
+	size_t intPos;
 
 	for (intI = 0; intI < ZAES_BLOCK_BYTES; intI = intI + 1)
 	{
-		pbyIv_a[intI] = pRom_a->pbyData[pRom_a->intStart + ((intOffset_a + intI) % pRom_a->intLength)];
+		intPos = ((size_t)pbyAddresses_a[intI * 2] | ((size_t)pbyAddresses_a[intI * 2 + 1] << 8)) % pRom_a->intLength;
+		pbyIv_a[intI] = pRom_a->pbyData[pRom_a->intStart + intPos];
 	}
 }
 

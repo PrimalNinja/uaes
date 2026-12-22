@@ -23,10 +23,11 @@ are skipped, and the middle 50% is read round-robin as the round keys: 240 bytes
 block (15 round keys of 16), consecutive, wrapping at the end of the region. No derivation; the
 keyfile bytes are the round keys. A JPEG is a fine keyfile; a random file is a better one.
 
-The IV also comes from the keyfile: a random offset into the middle 50% is drawn, the 16 bytes
-there are the IV, and only the offset (4 bytes, little-endian, in front of the output) is written.
-The IV itself is never on the wire; without the keyfile the offset means nothing. Output is
-4 + padded length, against 16 + padded length for -aes.
+The IV also comes from the keyfile: 16 positions in the middle 50% are drawn at random, the byte
+at each is one byte of the IV, and only the 16 positions (2 bytes each, little-endian, 32 bytes in
+front of the output) are written. The IV itself is never on the wire; without the keyfile the
+addresses mean nothing, and the IV space is the region size to the 16th power, so IVs do not
+repeat in practice. Output is 32 + padded length, against 16 + padded length for -aes.
 
 Any keyfile whose middle 50% is at least 1 byte works; it wraps. A bigger keyfile goes longer before a
 round key is reused (64 KB middle region: 273 blocks, 4 KB of data).
@@ -41,7 +42,7 @@ on wrong input, so it is a sanity check, not an authentication tag.
 
 - zaesencode.c, zaesdecode.c - the two programs
 - zaescommon.h - shared: AES-256 block encrypt/decrypt with caller-supplied round keys, key
-  schedule, SHA-256, keyfile region, round-robin round keys and offset IV, file I/O, IV randomness (rand_s on Windows,
+  schedule, SHA-256, keyfile region, round-robin round keys and address-selected IV, file I/O, IV randomness (rand_s on Windows,
   /dev/urandom elsewhere)
 - build.bat - MinGW by default, `build.bat msvc` for Visual C++
 - tools/test.sh - builds with gcc and runs the checks (see its header); last run: ALL OK

@@ -8,8 +8,8 @@
  *       skipped), 240 bytes per block, no key schedule
  *
  * Output, -aes: 16 random IV bytes, then the CBC ciphertext with PKCS#7 padding.
- * Output, -zaes: a 4-byte little-endian offset into the keyfile's middle 50%, then the
- * ciphertext; the IV is the 16 keyfile bytes at that offset and is not written.
+ * Output, -zaes: 16 two-byte addresses into the keyfile's middle 50% (32 bytes), then the
+ * ciphertext; the IV is the keyfile byte at each address and is not written.
  * No arguments prints this help. Exit code 0 on success, 1 on error.
  *
  * Build (MinGW):  gcc -O2 -o zaesencode.exe zaesencode.c
@@ -28,8 +28,8 @@ static void printHelp(void)
 	printf("      BYOK keying: round keys read round-robin from the middle 50%% of keyfile\n");
 	printf("      (first and last quarter skipped), 240 bytes per block, no key schedule\n\n");
 	printf("  -aes output is 16 random IV bytes followed by the ciphertext (PKCS#7 padded).\n");
-	printf("  -zaes output is a 4-byte offset into the keyfile followed by the ciphertext; the IV is\n");
-	printf("  the 16 keyfile bytes at that offset and is never written.\n");
+	printf("  -zaes output is 16 two-byte addresses into the keyfile (32 bytes) followed by the\n");
+	printf("  ciphertext; the IV is the keyfile byte at each address and is never written.\n");
 	printf("  Decrypt with zaesdecode using the same option and password or keyfile.\n");
 }
 
@@ -53,9 +53,7 @@ int main(int intArgc_a, char **ppstrArgv_a)
 	uint8_t *pbyPrev;
 	uint8_t *pbyCur;
 	size_t intHeader;
-	uint8_t arrbyOffset[ZAES_OFFSET_BYTES];
 	uint8_t arrbyIv[ZAES_BLOCK_BYTES];
-	size_t intOffset;
 
 	intResult = 1;
 	intModeAes = -1;
@@ -100,7 +98,7 @@ int main(int intArgc_a, char **ppstrArgv_a)
 			byPad = (uint8_t)(ZAES_BLOCK_BYTES - (intInLength % ZAES_BLOCK_BYTES));
 			intPadded = intInLength + byPad;
 			intBlocks = intPadded / ZAES_BLOCK_BYTES;
-			intHeader = (intModeAes == 1) ? ZAES_BLOCK_BYTES : ZAES_OFFSET_BYTES;
+			intHeader = (intModeAes == 1) ? ZAES_BLOCK_BYTES : ZAES_ZHEADER_BYTES;
 			pbyOut = (uint8_t *)malloc(intHeader + intPadded);
 
 			if (pbyOut == NULL)
@@ -111,9 +109,9 @@ int main(int intArgc_a, char **ppstrArgv_a)
 			{
 				fprintf(stderr, "zaesencode: no random source for the IV\n");
 			}
-			else if (intModeAes == 0 && !zaesRandomBytes(arrbyOffset, ZAES_OFFSET_BYTES))
+			else if (intModeAes == 0 && !zaesRandomBytes(pbyOut, ZAES_ZHEADER_BYTES))
 			{
-				fprintf(stderr, "zaesencode: no random source for the keyfile offset\n");
+				fprintf(stderr, "zaesencode: no random source for the keyfile addresses\n");
 			}
 			else
 			{
@@ -126,13 +124,9 @@ int main(int intArgc_a, char **ppstrArgv_a)
 				}
 				else
 				{
-					/* header is a random offset into the keyfile region; the IV is the 16 bytes there */
-					intOffset = ((size_t)arrbyOffset[0] | ((size_t)arrbyOffset[1] << 8) | ((size_t)arrbyOffset[2] << 16) | ((size_t)arrbyOffset[3] << 24)) % objRom.intLength;
-					pbyOut[0] = (uint8_t)(intOffset);
-					pbyOut[1] = (uint8_t)(intOffset >> 8);
-					pbyOut[2] = (uint8_t)(intOffset >> 16);
-					pbyOut[3] = (uint8_t)(intOffset >> 24);
-					zaesRomIv(&objRom, intOffset, arrbyIv);
+					/* header is 16 random addresses into the keyfile region (already in pbyOut);
+					   the IV is the keyfile byte at each */
+					zaesRomIv(&objRom, pbyOut, arrbyIv);
 				}
 
 				memcpy(pbyOut + intHeader, pbyIn, intInLength);

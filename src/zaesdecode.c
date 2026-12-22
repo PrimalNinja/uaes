@@ -4,8 +4,8 @@
  *   zaesdecode -zaes <keyfile> <infile> <outfile>
  *
  * Input, -aes: 16 IV bytes, then CBC ciphertext with PKCS#7 padding.
- * Input, -zaes: a 4-byte little-endian offset into the keyfile's middle 50%, then the
- * ciphertext; the IV is the 16 keyfile bytes at that offset. The same option and the same
+ * Input, -zaes: 16 two-byte addresses into the keyfile's middle 50% (32 bytes), then the
+ * ciphertext; the IV is the keyfile byte at each address. The same option and the same
  * password or keyfile as used to encode. Bad padding after decryption is reported as an error
  * (wrong key, wrong KEYFILE, wrong option, or a damaged file) and nothing is written.
  * No arguments prints this help. Exit code 0 on success, 1 on error.
@@ -26,8 +26,8 @@ static void printHelp(void)
 	printf("      BYOK keying: round keys read round-robin from the middle 50%% of keyfile\n");
 	printf("      (first and last quarter skipped), 240 bytes per block, no key schedule\n\n");
 	printf("  -aes input is 16 IV bytes followed by the ciphertext (PKCS#7 padded).\n");
-	printf("  -zaes input is a 4-byte offset into the keyfile followed by the ciphertext; the IV is\n");
-	printf("  the 16 keyfile bytes at that offset.\n");
+	printf("  -zaes input is 16 two-byte addresses into the keyfile (32 bytes) followed by the\n");
+	printf("  ciphertext; the IV is the keyfile byte at each address.\n");
 	printf("  Use the same option and password or keyfile as when encoding.\n");
 }
 
@@ -54,7 +54,6 @@ int main(int intArgc_a, char **ppstrArgv_a)
 	uint8_t *pbyPlain;
 	size_t intHeader;
 	uint8_t arrbyIv[ZAES_BLOCK_BYTES];
-	size_t intOffset;
 
 	intResult = 1;
 	intModeAes = -1;
@@ -81,7 +80,7 @@ int main(int intArgc_a, char **ppstrArgv_a)
 	else
 	{
 		zaesBuildTables();
-		intHeader = (intModeAes == 1) ? ZAES_BLOCK_BYTES : ZAES_OFFSET_BYTES;
+		intHeader = (intModeAes == 1) ? ZAES_BLOCK_BYTES : ZAES_ZHEADER_BYTES;
 
 		if (!zaesReadFile(ppstrArgv_a[3], &pbyIn, &intInLength))
 		{
@@ -119,8 +118,7 @@ int main(int intArgc_a, char **ppstrArgv_a)
 				}
 				else
 				{
-					intOffset = ((size_t)pbyIn[0] | ((size_t)pbyIn[1] << 8) | ((size_t)pbyIn[2] << 16) | ((size_t)pbyIn[3] << 24)) % objRom.intLength;
-					zaesRomIv(&objRom, intOffset, arrbyIv);
+					zaesRomIv(&objRom, pbyIn, arrbyIv);
 				}
 
 				/* CBC: decrypt, then XOR with the previous ciphertext block (the IV for block 0) */
