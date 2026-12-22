@@ -4,10 +4,10 @@
  * caller, so the same block code serves both modes:
  *
  *   -aes   round keys from the standard key schedule on SHA-256(password)
- *   -zaes  round keys taken round-robin from the middle 50% of a KEYFILE file, no schedule
+ *   -zaes  round keys taken round-robin from the middle 80% of a KEYFILE file, no schedule
  *
  * Both modes use CBC with PKCS#7 padding. -aes writes 16 random IV bytes in front of the
- * output. -zaes picks 16 random positions in the keyfile's middle 50% and takes the byte at
+ * output. -zaes picks 16 random positions in the keyfile's middle 80% and takes the byte at
  * each as the IV; only the 16 positions (2 bytes each, little-endian, 32 bytes in all) are
  * written in front of the output. The IV itself never appears on the wire. Plain C, no dependencies beyond the C library (and rand_s on Windows).
  *
@@ -388,15 +388,15 @@ static void zaesRomRoundKeys(const zaesRom *pRom_a, size_t intBlock_a, uint8_t *
 	}
 }
 
-/* zaesRomSetup - the middle 50% of the file: skip the first quarter, use the next half. */
+/* zaesRomSetup - the middle 80% of the file: skip the first 10%, use the next 80%. */
 static int zaesRomSetup(const uint8_t *pbyData_a, size_t intLength_a, zaesRom *pRom_a)
 {
 	int intResult;
 
 	intResult = 0;
 	pRom_a->pbyData = pbyData_a;
-	pRom_a->intStart = intLength_a / 4;
-	pRom_a->intLength = intLength_a / 2;
+	pRom_a->intStart = intLength_a / 10;
+	pRom_a->intLength = (intLength_a * 8) / 10;
 	if (pRom_a->intLength > 0)
 	{
 		intResult = 1;

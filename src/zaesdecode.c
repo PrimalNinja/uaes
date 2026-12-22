@@ -4,7 +4,7 @@
  *   zaesdecode -zaes <keyfile> <infile> <outfile>
  *
  * Input, -aes: 16 IV bytes, then CBC ciphertext with PKCS#7 padding.
- * Input, -zaes: 16 two-byte addresses into the keyfile's middle 50% (32 bytes), then the
+ * Input, -zaes: 16 two-byte addresses into the keyfile's middle 80% (32 bytes), then the
  * ciphertext; the IV is the keyfile byte at each address. The same option and the same
  * password or keyfile as used to encode. Bad padding after decryption is reported as an error
  * (wrong key, wrong KEYFILE, wrong option, or a damaged file) and nothing is written.
@@ -23,8 +23,8 @@ static void printHelp(void)
 	printf("  zaesdecode -aes <password> <infile> <outfile>\n");
 	printf("      standard AES-256: key = SHA-256(password), FIPS-197 key schedule\n\n");
 	printf("  zaesdecode -zaes <keyfile> <infile> <outfile>\n");
-	printf("      BYOK keying: round keys read round-robin from the middle 50%% of keyfile\n");
-	printf("      (first and last quarter skipped), 240 bytes per block, no key schedule\n\n");
+	printf("      BYOK keying: round keys read round-robin from the middle 80%% of keyfile\n");
+	printf("      (first and last 10%% skipped), 240 bytes per block, no key schedule\n\n");
 	printf("  -aes input is 16 IV bytes followed by the ciphertext (PKCS#7 padded).\n");
 	printf("  -zaes input is 16 two-byte addresses into the keyfile (32 bytes) followed by the\n");
 	printf("  ciphertext; the IV is the keyfile byte at each address.\n");
@@ -96,7 +96,7 @@ int main(int intArgc_a, char **ppstrArgv_a)
 		}
 		else if (intModeAes == 0 && !zaesRomSetup(pbyRom, intRomLength, &objRom))
 		{
-			fprintf(stderr, "zaesdecode: KEYFILE %s is too small (middle 50%% is empty)\n", ppstrArgv_a[2]);
+			fprintf(stderr, "zaesdecode: KEYFILE %s is too small (middle 80%% is empty)\n", ppstrArgv_a[2]);
 		}
 		else
 		{

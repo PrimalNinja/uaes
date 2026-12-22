@@ -4,11 +4,11 @@
  *       key = SHA-256(password), standard AES-256 key schedule
  *
  *   zaesencode -zaes <keyfile> <infile> <outfile>
- *       round keys taken round-robin from the middle 50% of keyfile (first and last quarter
+ *       round keys taken round-robin from the middle 80% of keyfile (first and last 10%
  *       skipped), 240 bytes per block, no key schedule
  *
  * Output, -aes: 16 random IV bytes, then the CBC ciphertext with PKCS#7 padding.
- * Output, -zaes: 16 two-byte addresses into the keyfile's middle 50% (32 bytes), then the
+ * Output, -zaes: 16 two-byte addresses into the keyfile's middle 80% (32 bytes), then the
  * ciphertext; the IV is the keyfile byte at each address and is not written.
  * No arguments prints this help. Exit code 0 on success, 1 on error.
  *
@@ -25,8 +25,8 @@ static void printHelp(void)
 	printf("  zaesencode -aes <password> <infile> <outfile>\n");
 	printf("      standard AES-256: key = SHA-256(password), FIPS-197 key schedule\n\n");
 	printf("  zaesencode -zaes <keyfile> <infile> <outfile>\n");
-	printf("      BYOK keying: round keys read round-robin from the middle 50%% of keyfile\n");
-	printf("      (first and last quarter skipped), 240 bytes per block, no key schedule\n\n");
+	printf("      BYOK keying: round keys read round-robin from the middle 80%% of keyfile\n");
+	printf("      (first and last 10%% skipped), 240 bytes per block, no key schedule\n\n");
 	printf("  -aes output is 16 random IV bytes followed by the ciphertext (PKCS#7 padded).\n");
 	printf("  -zaes output is 16 two-byte addresses into the keyfile (32 bytes) followed by the\n");
 	printf("  ciphertext; the IV is the keyfile byte at each address and is never written.\n");
@@ -90,7 +90,7 @@ int main(int intArgc_a, char **ppstrArgv_a)
 		}
 		else if (intModeAes == 0 && !zaesRomSetup(pbyRom, intRomLength, &objRom))
 		{
-			fprintf(stderr, "zaesencode: KEYFILE %s is too small (middle 50%% is empty)\n", ppstrArgv_a[2]);
+			fprintf(stderr, "zaesencode: KEYFILE %s is too small (middle 80%% is empty)\n", ppstrArgv_a[2]);
 		}
 		else
 		{

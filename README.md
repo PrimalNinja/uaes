@@ -18,18 +18,18 @@ produces for the rest of the file (checked byte for byte in tools/test.sh).
 
 ## -zaes
 
-The same cipher with the key schedule removed. The keyfile is read, its first and last quarters
-are skipped, and the middle 50% is read round-robin as the round keys: 240 bytes per 16-byte
+The same cipher with the key schedule removed. The keyfile is read, its first and last 10%s
+are skipped, and the middle 80% is read round-robin as the round keys: 240 bytes per 16-byte
 block (15 round keys of 16), consecutive, wrapping at the end of the region. No derivation; the
 keyfile bytes are the round keys. A JPEG is a fine keyfile; a random file is a better one.
 
-The IV also comes from the keyfile: 16 positions in the middle 50% are drawn at random, the byte
+The IV also comes from the keyfile: 16 positions in the middle 80% are drawn at random, the byte
 at each is one byte of the IV, and only the 16 positions (2 bytes each, little-endian, 32 bytes in
 front of the output) are written. The IV itself is never on the wire; without the keyfile the
 addresses mean nothing, and the IV space is the region size to the 16th power, so IVs do not
 repeat in practice. Output is 32 + padded length, against 16 + padded length for -aes.
 
-Any keyfile whose middle 50% is at least 1 byte works; it wraps. A bigger keyfile goes longer before a
+Any keyfile whose middle 80% is at least 1 byte works (2 bytes or more of file); it wraps. A bigger keyfile goes longer before a
 round key is reused (64 KB middle region: 273 blocks, 4 KB of data).
 
 ## Decoding
