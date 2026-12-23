@@ -1,24 +1,33 @@
-/* zaescommon.h - shared code for zaesencode.c and zaesdecode.c
+/* uaescommon.h - shared code for uaesencode.c and uaesdecode.c
  *
  * AES-256 block encrypt / decrypt (FIPS-197), with the 240 bytes of round keys supplied by the
  * caller, so the same block code serves both modes:
  *
  *   -aes   round keys from the standard key schedule on SHA-256(password)
- *   -zaes  round keys taken round-robin from the middle 80% of a KEYFILE file, no schedule
+ *   -uaes  round keys taken round-robin from the middle 80% of a KEYFILE file, no schedule
  *
  * Both modes use CBC with PKCS#7 padding. -aes writes 16 random IV bytes in front of the
- * output. -zaes picks 16 random positions in the keyfile's middle 80% and takes the byte at
- * each as the IV; only the 16 positions (2 bytes each, little-endian, 32 bytes in all) are
- * written in front of the output. The IV itself never appears on the wire. Plain C, no dependencies beyond the C library (and rand_s on Windows).
+ * output. -uaes is UNSIGNAL AES: the file is laid out as an UNSIGNAL file with AES-CBC in the
+ * data slot. Every parameter is an address into the keyfile's middle 80% (16-bit little-endian,
+ * taken mod the region length), never a value:
  *
- * Build (MinGW):  gcc -O2 -o zaesencode.exe zaesencode.c
- *                 gcc -O2 -o zaesdecode.exe zaesdecode.c
- * Build (MSVC):   cl /O2 zaesencode.c
- *                 cl /O2 zaesdecode.c
+ *   [OFFlo][OFFhi][PFX][SFX]         4 addresses, 8 bytes
+ *   [prefix]                         random bytes, length = keyfile[PFX] (10..255)
+ *   [IV addresses]                   16 addresses, 32 bytes; IV byte i = keyfile[address i]
+ *   [AES-CBC ciphertext]             PKCS#7 padded
+ *   [suffix]                         random bytes, length = keyfile[SFX] (10..255)
+ *
+ * The round-key walk starts at (keyfile[OFFhi] << 8 | keyfile[OFFlo]) scaled over the region,
+ * 240 bytes per block, wrapping. Nothing readable is on the wire without the keyfile. Plain C, no dependencies beyond the C library (and rand_s on Windows).
+ *
+ * Build (MinGW):  gcc -O2 -o uaesencode.exe uaesencode.c
+ *                 gcc -O2 -o uaesdecode.exe uaesdecode.c
+ * Build (MSVC):   cl /O2 uaesencode.c
+ *                 cl /O2 uaesdecode.c
  */
 
-#ifndef ZAESCOMMON_H
-#define ZAESCOMMON_H
+#ifndef UAESCOMMON_H
+#define UAESCOMMON_H
 
 #ifdef _WIN32
 #define _CRT_RAND_S
@@ -29,24 +38,26 @@
 #include <string.h>
 #include <stdint.h>
 
-#define ZAES_ROUNDKEY_BYTES 240
-#define ZAES_BLOCK_BYTES 16
-#define ZAES_ADDRESS_BYTES 2
-#define ZAES_ZHEADER_BYTES (ZAES_BLOCK_BYTES * ZAES_ADDRESS_BYTES)
+#define UAES_ROUNDKEY_BYTES 240
+#define UAES_BLOCK_BYTES 16
+#define UAES_ADDRESS_BYTES 2
+#define UAES_IVADDR_BYTES (UAES_BLOCK_BYTES * UAES_ADDRESS_BYTES)
+#define UAES_ZHEADER_BYTES (4 * UAES_ADDRESS_BYTES)
+#define UAES_PAD_MIN 10
 
 typedef struct
 {
 	const uint8_t *pbyData;
 	size_t intStart;
 	size_t intLength;
-} zaesRom;
+} uaesRom;
 
 static uint8_t g_arrbySbox[256];
 static uint8_t g_arrbyInvSbox[256];
 
 /* ---- private (alphabetical) ---- */
 
-static uint8_t zaesMul(uint8_t byA_a, uint8_t byB_a)
+static uint8_t uaesMul(uint8_t byA_a, uint8_t byB_a)
 {
 	uint8_t byA;
 	uint8_t byB;
@@ -76,14 +87,14 @@ static uint8_t zaesMul(uint8_t byA_a, uint8_t byB_a)
 	return byP;
 }
 
-static uint32_t zaesRotr32(uint32_t intX_a, int intN_a)
+static uint32_t uaesRotr32(uint32_t intX_a, int intN_a)
 {
 	return (intX_a >> intN_a) | (intX_a << (32 - intN_a));
 }
 
 /* ---- public (alphabetical) ---- */
 
-static void zaesAddRoundKey(uint8_t *pbyState_a, const uint8_t *pbyRoundKeys_a, int intRound_a)
+static void uaesAddRoundKey(uint8_t *pbyState_a, const uint8_t *pbyRoundKeys_a, int intRound_a)
 {
 	int intI;
 
@@ -93,7 +104,7 @@ static void zaesAddRoundKey(uint8_t *pbyState_a, const uint8_t *pbyRoundKeys_a, 
 	}
 }
 
-static void zaesBuildTables(void)
+static void uaesBuildTables(void)
 {
 	int intA;
 	int intB;
@@ -107,7 +118,7 @@ static void zaesBuildTables(void)
 		{
 			for (intB = 1; intB < 256; intB = intB + 1)
 			{
-				if (zaesMul((uint8_t)intA, (uint8_t)intB) == 1)
+				if (uaesMul((uint8_t)intA, (uint8_t)intB) == 1)
 				{
 					intInv = intB;
 				}
@@ -130,7 +141,7 @@ static void zaesBuildTables(void)
 	}
 }
 
-static void zaesDecryptBlock(const uint8_t *pbyRoundKeys_a, uint8_t *pbyBlock_a)
+static void uaesDecryptBlock(const uint8_t *pbyRoundKeys_a, uint8_t *pbyBlock_a)
 {
 	uint8_t arrbyOld[16];
 	int intRound;
@@ -141,7 +152,7 @@ static void zaesDecryptBlock(const uint8_t *pbyRoundKeys_a, uint8_t *pbyBlock_a)
 	uint8_t byA2;
 	uint8_t byA3;
 
-	zaesAddRoundKey(pbyBlock_a, pbyRoundKeys_a, 14);
+	uaesAddRoundKey(pbyBlock_a, pbyRoundKeys_a, 14);
 
 	for (intRound = 13; intRound >= 0; intRound = intRound - 1)
 	{
@@ -161,7 +172,7 @@ static void zaesDecryptBlock(const uint8_t *pbyRoundKeys_a, uint8_t *pbyBlock_a)
 			pbyBlock_a[intC] = g_arrbyInvSbox[pbyBlock_a[intC]];
 		}
 
-		zaesAddRoundKey(pbyBlock_a, pbyRoundKeys_a, intRound);
+		uaesAddRoundKey(pbyBlock_a, pbyRoundKeys_a, intRound);
 
 		/* inverse mix columns, not on the final (round 0) step */
 		if (intRound > 0)
@@ -172,16 +183,16 @@ static void zaesDecryptBlock(const uint8_t *pbyRoundKeys_a, uint8_t *pbyBlock_a)
 				byA1 = pbyBlock_a[intC * 4 + 1];
 				byA2 = pbyBlock_a[intC * 4 + 2];
 				byA3 = pbyBlock_a[intC * 4 + 3];
-				pbyBlock_a[intC * 4] = (uint8_t)(zaesMul(byA0, 14) ^ zaesMul(byA1, 11) ^ zaesMul(byA2, 13) ^ zaesMul(byA3, 9));
-				pbyBlock_a[intC * 4 + 1] = (uint8_t)(zaesMul(byA0, 9) ^ zaesMul(byA1, 14) ^ zaesMul(byA2, 11) ^ zaesMul(byA3, 13));
-				pbyBlock_a[intC * 4 + 2] = (uint8_t)(zaesMul(byA0, 13) ^ zaesMul(byA1, 9) ^ zaesMul(byA2, 14) ^ zaesMul(byA3, 11));
-				pbyBlock_a[intC * 4 + 3] = (uint8_t)(zaesMul(byA0, 11) ^ zaesMul(byA1, 13) ^ zaesMul(byA2, 9) ^ zaesMul(byA3, 14));
+				pbyBlock_a[intC * 4] = (uint8_t)(uaesMul(byA0, 14) ^ uaesMul(byA1, 11) ^ uaesMul(byA2, 13) ^ uaesMul(byA3, 9));
+				pbyBlock_a[intC * 4 + 1] = (uint8_t)(uaesMul(byA0, 9) ^ uaesMul(byA1, 14) ^ uaesMul(byA2, 11) ^ uaesMul(byA3, 13));
+				pbyBlock_a[intC * 4 + 2] = (uint8_t)(uaesMul(byA0, 13) ^ uaesMul(byA1, 9) ^ uaesMul(byA2, 14) ^ uaesMul(byA3, 11));
+				pbyBlock_a[intC * 4 + 3] = (uint8_t)(uaesMul(byA0, 11) ^ uaesMul(byA1, 13) ^ uaesMul(byA2, 9) ^ uaesMul(byA3, 14));
 			}
 		}
 	}
 }
 
-static void zaesEncryptBlock(const uint8_t *pbyRoundKeys_a, uint8_t *pbyBlock_a)
+static void uaesEncryptBlock(const uint8_t *pbyRoundKeys_a, uint8_t *pbyBlock_a)
 {
 	uint8_t arrbyOld[16];
 	int intRound;
@@ -192,7 +203,7 @@ static void zaesEncryptBlock(const uint8_t *pbyRoundKeys_a, uint8_t *pbyBlock_a)
 	uint8_t byA2;
 	uint8_t byA3;
 
-	zaesAddRoundKey(pbyBlock_a, pbyRoundKeys_a, 0);
+	uaesAddRoundKey(pbyBlock_a, pbyRoundKeys_a, 0);
 
 	for (intRound = 1; intRound <= 14; intRound = intRound + 1)
 	{
@@ -221,18 +232,18 @@ static void zaesEncryptBlock(const uint8_t *pbyRoundKeys_a, uint8_t *pbyBlock_a)
 				byA1 = pbyBlock_a[intC * 4 + 1];
 				byA2 = pbyBlock_a[intC * 4 + 2];
 				byA3 = pbyBlock_a[intC * 4 + 3];
-				pbyBlock_a[intC * 4] = (uint8_t)(zaesMul(byA0, 2) ^ zaesMul(byA1, 3) ^ byA2 ^ byA3);
-				pbyBlock_a[intC * 4 + 1] = (uint8_t)(byA0 ^ zaesMul(byA1, 2) ^ zaesMul(byA2, 3) ^ byA3);
-				pbyBlock_a[intC * 4 + 2] = (uint8_t)(byA0 ^ byA1 ^ zaesMul(byA2, 2) ^ zaesMul(byA3, 3));
-				pbyBlock_a[intC * 4 + 3] = (uint8_t)(zaesMul(byA0, 3) ^ byA1 ^ byA2 ^ zaesMul(byA3, 2));
+				pbyBlock_a[intC * 4] = (uint8_t)(uaesMul(byA0, 2) ^ uaesMul(byA1, 3) ^ byA2 ^ byA3);
+				pbyBlock_a[intC * 4 + 1] = (uint8_t)(byA0 ^ uaesMul(byA1, 2) ^ uaesMul(byA2, 3) ^ byA3);
+				pbyBlock_a[intC * 4 + 2] = (uint8_t)(byA0 ^ byA1 ^ uaesMul(byA2, 2) ^ uaesMul(byA3, 3));
+				pbyBlock_a[intC * 4 + 3] = (uint8_t)(uaesMul(byA0, 3) ^ byA1 ^ byA2 ^ uaesMul(byA3, 2));
 			}
 		}
 
-		zaesAddRoundKey(pbyBlock_a, pbyRoundKeys_a, intRound);
+		uaesAddRoundKey(pbyBlock_a, pbyRoundKeys_a, intRound);
 	}
 }
 
-static void zaesExpandKey(const uint8_t *pbyKey_a, uint8_t *pbyRoundKeys_a)
+static void uaesExpandKey(const uint8_t *pbyKey_a, uint8_t *pbyRoundKeys_a)
 {
 	uint8_t arrbyTemp[4];
 	uint8_t byT;
@@ -254,7 +265,7 @@ static void zaesExpandKey(const uint8_t *pbyKey_a, uint8_t *pbyRoundKeys_a)
 			arrbyTemp[1] = g_arrbySbox[arrbyTemp[2]];
 			arrbyTemp[2] = g_arrbySbox[arrbyTemp[3]];
 			arrbyTemp[3] = g_arrbySbox[byT];
-			byRcon = zaesMul(byRcon, 2);
+			byRcon = uaesMul(byRcon, 2);
 		}
 		else if (intWord % 8 == 4)
 		{
@@ -271,9 +282,9 @@ static void zaesExpandKey(const uint8_t *pbyKey_a, uint8_t *pbyRoundKeys_a)
 	}
 }
 
-/* zaesRandomBytes - fills a buffer with random bytes for the IV.
+/* uaesRandomBytes - fills a buffer with random bytes for the IV.
  * Windows: rand_s. Elsewhere: /dev/urandom, falling back to rand() seeded from the clock. */
-static int zaesRandomBytes(uint8_t *pbyOut_a, size_t intCount_a)
+static int uaesRandomBytes(uint8_t *pbyOut_a, size_t intCount_a)
 {
 	int intResult;
 	size_t intI;
@@ -316,8 +327,8 @@ static int zaesRandomBytes(uint8_t *pbyOut_a, size_t intCount_a)
 	return intResult;
 }
 
-/* zaesReadFile - reads a whole file into a malloc'd buffer. Returns 1 on success. */
-static int zaesReadFile(const char *pstrPath_a, uint8_t **ppbyData_a, size_t *pintLength_a)
+/* uaesReadFile - reads a whole file into a malloc'd buffer. Returns 1 on success. */
+static int uaesReadFile(const char *pstrPath_a, uint8_t **ppbyData_a, size_t *pintLength_a)
 {
 	int intResult;
 	FILE *pFile;
@@ -358,38 +369,96 @@ static int zaesReadFile(const char *pstrPath_a, uint8_t **ppbyData_a, size_t *pi
 	return intResult;
 }
 
-/* zaesRomIv - the IV from 16 positions in the keyfile region: IV byte i is the region byte at
+/* uaesRomByte - the keyfile region byte an address (16-bit little-endian, mod the region) points at. */
+static uint8_t uaesRomByte(const uaesRom *pRom_a, const uint8_t *pbyAddress_a)
+{
+	size_t intPos;
+
+	intPos = ((size_t)pbyAddress_a[0] | ((size_t)pbyAddress_a[1] << 8)) % pRom_a->intLength;
+
+	return pRom_a->pbyData[pRom_a->intStart + intPos];
+}
+
+/* uaesRomFindAddress - picks, at random, one of the addresses whose keyfile byte is byValue_a
+ * (byValue_a .. byMax_a inclusive when a range is wanted) and writes it as 2 bytes. Returns the
+ * byte actually selected, or -1 if no address in the 16-bit space holds such a value. */
+static int uaesRomFindAddress(const uaesRom *pRom_a, int intMin_a, int intMax_a, uint8_t *pbyAddress_a)
+{
+	int intResult;
+	size_t intSpace;
+	size_t intCount;
+	size_t intA;
+	size_t intPick;
+	uint8_t arrbyRand[4];
+	uint8_t byValue;
+
+	intResult = -1;
+	intSpace = (pRom_a->intLength < 65536) ? pRom_a->intLength : 65536;
+
+	intCount = 0;
+	for (intA = 0; intA < intSpace; intA = intA + 1)
+	{
+		byValue = pRom_a->pbyData[pRom_a->intStart + intA];
+		if (byValue >= intMin_a && byValue <= intMax_a)
+		{
+			intCount = intCount + 1;
+		}
+	}
+
+	if (intCount > 0 && uaesRandomBytes(arrbyRand, 4))
+	{
+		intPick = ((size_t)arrbyRand[0] | ((size_t)arrbyRand[1] << 8) | ((size_t)arrbyRand[2] << 16) | ((size_t)arrbyRand[3] << 24)) % intCount;
+		for (intA = 0; intA < intSpace; intA = intA + 1)
+		{
+			byValue = pRom_a->pbyData[pRom_a->intStart + intA];
+			if (byValue >= intMin_a && byValue <= intMax_a)
+			{
+				if (intPick == 0 && intResult < 0)
+				{
+					pbyAddress_a[0] = (uint8_t)(intA & 0xFF);
+					pbyAddress_a[1] = (uint8_t)((intA >> 8) & 0xFF);
+					intResult = byValue;
+				}
+				intPick = intPick - 1;
+			}
+		}
+	}
+
+	return intResult;
+}
+
+/* uaesRomIv - the IV from 16 positions in the keyfile region: IV byte i is the region byte at
  * position i (a 16-bit little-endian address taken mod the region length). pbyAddresses_a is
  * the 32-byte header as written to, or read from, the output. */
-static void zaesRomIv(const zaesRom *pRom_a, const uint8_t *pbyAddresses_a, uint8_t *pbyIv_a)
+static void uaesRomIv(const uaesRom *pRom_a, const uint8_t *pbyAddresses_a, uint8_t *pbyIv_a)
 {
 	size_t intI;
 	size_t intPos;
 
-	for (intI = 0; intI < ZAES_BLOCK_BYTES; intI = intI + 1)
+	for (intI = 0; intI < UAES_BLOCK_BYTES; intI = intI + 1)
 	{
 		intPos = ((size_t)pbyAddresses_a[intI * 2] | ((size_t)pbyAddresses_a[intI * 2 + 1] << 8)) % pRom_a->intLength;
 		pbyIv_a[intI] = pRom_a->pbyData[pRom_a->intStart + intPos];
 	}
 }
 
-/* zaesRomRoundKeys - fills 240 bytes of round keys for block intBlock_a, taken round-robin from
- * the ROM's middle region: byte n of the key stream is region[(n) mod length], where the stream
- * runs 240 bytes per block with no gaps. */
-static void zaesRomRoundKeys(const zaesRom *pRom_a, size_t intBlock_a, uint8_t *pbyRoundKeys_a)
+/* uaesRomRoundKeys - fills 240 bytes of round keys for block intBlock_a, taken round-robin from
+ * the keyfile's middle region: byte n of the key stream is region[(start + n) mod length], where
+ * the stream runs 240 bytes per block with no gaps and start comes from the indirected offset. */
+static void uaesRomRoundKeys(const uaesRom *pRom_a, size_t intStart_a, size_t intBlock_a, uint8_t *pbyRoundKeys_a)
 {
 	size_t intI;
 	size_t intPos;
 
-	for (intI = 0; intI < ZAES_ROUNDKEY_BYTES; intI = intI + 1)
+	for (intI = 0; intI < UAES_ROUNDKEY_BYTES; intI = intI + 1)
 	{
-		intPos = (intBlock_a * ZAES_ROUNDKEY_BYTES + intI) % pRom_a->intLength;
+		intPos = (intStart_a + intBlock_a * UAES_ROUNDKEY_BYTES + intI) % pRom_a->intLength;
 		pbyRoundKeys_a[intI] = pRom_a->pbyData[pRom_a->intStart + intPos];
 	}
 }
 
-/* zaesRomSetup - the middle 80% of the file: skip the first 10%, use the next 80%. */
-static int zaesRomSetup(const uint8_t *pbyData_a, size_t intLength_a, zaesRom *pRom_a)
+/* uaesRomSetup - the middle 80% of the file: skip the first 10%, use the next 80%. */
+static int uaesRomSetup(const uint8_t *pbyData_a, size_t intLength_a, uaesRom *pRom_a)
 {
 	int intResult;
 
@@ -405,8 +474,19 @@ static int zaesRomSetup(const uint8_t *pbyData_a, size_t intLength_a, zaesRom *p
 	return intResult;
 }
 
-/* zaesSha256 - SHA-256 of a buffer (FIPS 180-4), used to turn the -aes password into 32 bytes. */
-static void zaesSha256(const uint8_t *pbyData_a, size_t intLength_a, uint8_t *pbyOut_a)
+/* uaesRomStart - the round-key start from the two offset addresses: a 16-bit value read through
+ * the keyfile, scaled across the region so the whole region is reachable whatever its size. */
+static size_t uaesRomStart(const uaesRom *pRom_a, const uint8_t *pbyHeader_a)
+{
+	size_t intValue;
+
+	intValue = (size_t)uaesRomByte(pRom_a, pbyHeader_a) | ((size_t)uaesRomByte(pRom_a, pbyHeader_a + 2) << 8);
+
+	return (size_t)(((uint64_t)intValue * (uint64_t)pRom_a->intLength) / 65536u);
+}
+
+/* uaesSha256 - SHA-256 of a buffer (FIPS 180-4), used to turn the -aes password into 32 bytes. */
+static void uaesSha256(const uint8_t *pbyData_a, size_t intLength_a, uint8_t *pbyOut_a)
 {
 	static const uint32_t arrK[64] =
 	{
@@ -463,8 +543,8 @@ static void zaesSha256(const uint8_t *pbyData_a, size_t intLength_a, uint8_t *pb
 			}
 			for (intI = 16; intI < 64; intI = intI + 1)
 			{
-				intS0 = zaesRotr32(arrW[intI - 15], 7) ^ zaesRotr32(arrW[intI - 15], 18) ^ (arrW[intI - 15] >> 3);
-				intS1 = zaesRotr32(arrW[intI - 2], 17) ^ zaesRotr32(arrW[intI - 2], 19) ^ (arrW[intI - 2] >> 10);
+				intS0 = uaesRotr32(arrW[intI - 15], 7) ^ uaesRotr32(arrW[intI - 15], 18) ^ (arrW[intI - 15] >> 3);
+				intS1 = uaesRotr32(arrW[intI - 2], 17) ^ uaesRotr32(arrW[intI - 2], 19) ^ (arrW[intI - 2] >> 10);
 				arrW[intI] = arrW[intI - 16] + intS0 + arrW[intI - 7] + intS1;
 			}
 
@@ -473,9 +553,9 @@ static void zaesSha256(const uint8_t *pbyData_a, size_t intLength_a, uint8_t *pb
 
 			for (intI = 0; intI < 64; intI = intI + 1)
 			{
-				intS1 = zaesRotr32(intE, 6) ^ zaesRotr32(intE, 11) ^ zaesRotr32(intE, 25);
+				intS1 = uaesRotr32(intE, 6) ^ uaesRotr32(intE, 11) ^ uaesRotr32(intE, 25);
 				intT1 = intH + intS1 + ((intE & intF) ^ (~intE & intG)) + arrK[intI] + arrW[intI];
-				intS0 = zaesRotr32(intA, 2) ^ zaesRotr32(intA, 13) ^ zaesRotr32(intA, 22);
+				intS0 = uaesRotr32(intA, 2) ^ uaesRotr32(intA, 13) ^ uaesRotr32(intA, 22);
 				intT2 = intS0 + ((intA & intB) ^ (intA & intC) ^ (intB & intC));
 				intH = intG; intG = intF; intF = intE; intE = intD + intT1;
 				intD = intC; intC = intB; intB = intA; intA = intT1 + intT2;
@@ -496,8 +576,8 @@ static void zaesSha256(const uint8_t *pbyData_a, size_t intLength_a, uint8_t *pb
 	}
 }
 
-/* zaesWriteFile - writes a buffer to a file. Returns 1 on success. */
-static int zaesWriteFile(const char *pstrPath_a, const uint8_t *pbyData_a, size_t intLength_a)
+/* uaesWriteFile - writes a buffer to a file. Returns 1 on success. */
+static int uaesWriteFile(const char *pstrPath_a, const uint8_t *pbyData_a, size_t intLength_a)
 {
 	int intResult;
 	FILE *pFile;
