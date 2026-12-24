@@ -20,7 +20,8 @@ produces for the rest of the file (checked byte for byte in tools/test.sh).
 
 The same cipher with the key schedule removed and the file laid out as an UNSIGNAL file with
 AES-CBC in the data slot. The keyfile is read, its first and last 10% are skipped, and the middle
-80% is the region every address points into. A JPEG is a fine keyfile; a random file is a better one.
+80% is the region every address points into. A JPEG is the natural keyfile: its compressed data is
+effectively random, it is megabytes long, and a camera-fresh one exists nowhere else.
 
 Layout. Every header field is a 16-bit little-endian address into the region (taken mod the
 region length), never a value; the value is whatever keyfile byte the address points at:
@@ -46,7 +47,7 @@ between 68 and 558 bytes more than the input.
 
 The encoder chooses header addresses whose keyfile bytes hold the wanted values (any byte for the
 offset, 10 to 255 for the lengths), so the region must contain such bytes in its first 64 KB; any
-JPEG or random file does.
+JPEG does.
 
 Any keyfile whose middle 80% is at least 1 byte works (2 bytes or more of file); it wraps. A bigger
 keyfile goes longer before a round key is reused (64 KB region: 273 blocks, 4 KB of data per start).
